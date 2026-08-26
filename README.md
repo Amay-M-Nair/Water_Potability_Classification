@@ -12,9 +12,9 @@ Water quality directly affects the strength and durability of concrete. Inaccura
 
 ## Dataset
 
-**Source:** [Water Potability — Kaggle](https://www.kaggle.com/datasets/adityakadiwal/water-potability)
+**Source:** derived from [Water Potability — Kaggle](https://www.kaggle.com/datasets/adityakadiwal/water-potability)
 
-| Feature | Description |
+| Feature | Description (original units) |
 |---|---|
 | `ph` | pH level of water |
 | `Hardness` | Capacity of water to precipitate soap |
@@ -27,20 +27,27 @@ Water quality directly affects the strength and durability of concrete. Inaccura
 | `Turbidity` | Cloudiness of water (NTU) |
 | `Potability` | Target — 1 = potable (good), 0 = not potable (bad) |
 
-- 3,276 samples
-- Mild class imbalance: 61% not potable / 39% potable
-- Missing values in `ph`, `Sulfate`, and `Trihalomethanes` — handled via mean imputation
+**Note:** `water_potability.csv` in this repo is **not** the raw Kaggle file. It is a pre-processed
+derivative — rows with missing values have already been dropped (3,276 → 2,011) and every feature has
+been min-max scaled to `[0, 1]`. The units in the table above describe the original measurements, not
+the values in this file.
+
+- 2,011 samples, 9 features
+- Class balance: 59.7% not potable / 40.3% potable
+- No missing values remain, so the imputation step in the pipeline is a no-op on this file — it is
+  kept so the pipeline still works if the raw Kaggle CSV is swapped in
 
 ---
 
 ## Pipeline
 
 ```
-Raw CSV → EDA → Impute Nulls → Train/Test Split → StandardScaler → Train Models → Evaluate → Infer
+CSV → EDA → Train/Test Split → [ Impute → Scale → Model ] Pipeline → Evaluate → Infer
 ```
 
 **1. EDA** — distribution plots, class balance check, correlation heatmap  
-**2. Preprocessing** — mean imputation, 80/20 stratified split, StandardScaler (fit on train only)  
+**2. Preprocessing** — 80/20 stratified split *first*, then imputation and `StandardScaler` inside a
+`Pipeline` so both are fit on training data only, with no test statistics leaking in  
 **3. Modelling** — five classifiers trained and compared  
 **4. Evaluation** — Accuracy, Precision, Recall, F1, Sensitivity, Specificity, Confusion Matrix  
 
@@ -50,22 +57,25 @@ Raw CSV → EDA → Impute Nulls → Train/Test Split → StandardScaler → Tra
 
 | Model | Accuracy | Precision | Recall | F1-Score | Specificity |
 |---|---|---|---|---|---|
-| Logistic Regression | 60.1% | 53.4% | 43.1% | 47.7% | 72.1% |
-| Decision Tree | 62.1% | 55.8% | 54.9% | 55.3% | 66.5% |
-| **Random Forest** | **66.7%** | **61.3%** | **57.4%** | **59.3%** | **73.0%** |
-| SVM | 64.8% | 59.2% | 52.3% | 55.6% | 73.0% |
-| KNN | 63.8% | 57.4% | 53.9% | 55.6% | 70.5% |
+| Logistic Regression | 59.6% | 50.0% | 0.6% | 1.2% | 99.6% |
+| Decision Tree | 60.3% | 50.8% | 57.7% | **54.0%** | 62.1% |
+| Random Forest | **70.2%** | 72.2% | 42.9% | 53.8% | 88.8% |
+| SVM | 69.2% | 78.3% | 33.1% | 46.6% | 93.8% |
+| KNN | 62.5% | 54.6% | 43.6% | 48.5% | 75.4% |
 
-**Best model: Random Forest** — highest accuracy and F1-score across all classifiers.
+*Baseline for comparison: always predicting "not potable" scores 59.7% accuracy.*
+
+**There is no outright winner.** Random Forest has the best accuracy (70.2%), the Decision Tree the best F1 (54.0%). Which one to prefer depends on whether you optimise for overall correctness or for catching potable samples.
 
 ---
 
 ## Key Findings
 
-- **Random Forest** outperforms all models because the potability boundary is non-linear — ensemble methods handle this better than linear classifiers.
-- **False Negatives are the critical failure mode** — predicting bad water as good leads directly to weaker concrete. Recall/Sensitivity is the most important operational metric.
-- **Top features by importance:** Sulfate, pH, Solids — these should be prioritised during on-site testing.
-- Overall accuracy is moderate (~65–67%), reflecting the genuine chemical complexity of water potability with a 9-feature dataset.
+- **Logistic Regression fails on this dataset.** At 0.6% recall it predicts "not potable" for almost every sample, scoring 59.6% accuracy purely by matching the majority class. The potability boundary is not linearly separable in these 9 features — ensembles do meaningfully better.
+- **Accuracy alone is misleading.** The majority-class baseline is already 59.7%, so Random Forest's 70.2% is a real ~10-point gain while Logistic Regression's 59.6% is worth nothing.
+- **Recall remains the unsolved problem.** False negatives — passing bad water as suitable — are what weaken concrete, yet the best model catches only 42.9% of potable samples. Every model here leans toward rejecting water rather than toward the error that actually matters. Threshold tuning or `class_weight='balanced'` is the obvious next step.
+- **Top features by importance:** Sulfate and pH lead under both impurity-based and permutation importance; prioritise them during on-site testing.
+- Overall performance is moderate, reflecting the genuine chemical complexity of water potability with a 9-feature dataset.
 
 ---
 
